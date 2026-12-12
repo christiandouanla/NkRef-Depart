@@ -1,0 +1,44 @@
+from Jenga import *
+from Jenga.GlobalToolchains import RegisterJengaGlobalToolchains
+
+kitpaths("Kits")
+loadkit("NKCanvasReseau")
+
+def reglages():
+    language("C++")
+    cppdialect("C++17")
+    location("%{wks.location}")
+    includedirs(["%{wks.location}"])
+    objdir("%{wks.location}/Build/Obj/%{cfg.buildcfg}-%{cfg.system}/%{prj.name}")
+    targetdir("%{wks.location}/Build/Bin/%{cfg.buildcfg}-%{cfg.system}/%{prj.name}")
+    usenkcanvasreseau()
+    with filter("system:Windows"):
+        usetoolchain("clang-mingw")
+        defines(["WIN32_LEAN_AND_MEAN", "_UNICODE", "UNICODE"])
+    with filter("system:Linux"):
+        usetoolchain("clang-native")
+    with filter("config:Debug"):
+        defines(["_DEBUG"])
+        optimize("Off")
+        symbols(True)
+    with filter("config:Release"):
+        defines(["NDEBUG"])
+        optimize("Speed")
+        symbols(False)
+
+with workspace("Pluie"):
+    RegisterJengaGlobalToolchains()
+    configurations(["Debug", "Release"])
+    targetoses([TargetOS.WINDOWS, TargetOS.LINUX])
+    targetarchs([TargetArch.X86_64])
+    startproject("Jeu")
+
+    with project("Jeu"):
+        windowedapp()
+        files(["ecran/**.cpp", "regles/**.cpp"])
+        reglages()
+
+    with project("Tests"):
+        consoleapp()
+        files(["tests/**.cpp", "regles/**.cpp"])
+        reglages()
