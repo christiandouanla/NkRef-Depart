@@ -3,80 +3,218 @@
 #include "NKEvent/NkKeyboardEvent.h"
 #include "NKEvent/NkPointerEvent.h"
 #include "NKCore/Text/NkSnprintf.h"
+#include "NKImage/NKImage.h"
 #include "regles/Grille.h"
 #include "regles/Objets.h"
-#include "NKImage/NKImage.h"
+#include "reseau/Lien.h"
+#include "son/Sons.h"
 
 using namespace nkentseu;
 using pluie::Outil;
 
+enum class Mode { MENU, SAISIE, ATTENTE, JEU };
+
 class JeuPluie : public renderer::NkCanvasGuiApp {
-	static constexpr float32 T = 32.f, X0 = 20.f, Y0 = 70.f;
-	pluie::Partie *mP = new pluie::Partie();
+	static constexpr float32 T = 32.f, X0 = 20.f, Y0 = 100.f;
+	static constexpr uint32 TEX_SPLASH = 0x50554C31u, TEX_RUISS = 0x50554C32u, TEX_FLAQUE = 0x50554C33u;
+	static constexpr uint16 PORT = 47800;
+
+	Mode mMode = Mode::MENU;
+	pluie::Partie *mSolo = nullptr;
+	pluie::Lockstep *mLock = nullptr;
+	pluie::LienReseau *mLien = nullptr;
+	pluie::Sons mSons;
 	Outil mOutil = Outil::RIGOLE;
-	float32 mReste = 0.f;
-	float32 mTemps = 0.f;   // temps ecoule : la cadence de l'animation ne depend pas des images
+	char mAdresse[40] = "";
+	int32 mLongAdresse = 0;
+	const char *mErreur = "";
+	float32 mReste = 0.f, mTemps = 0.f;
 	bool mPause = false;
-	bool mSplashPret = false;
-	static constexpr uint32 TEX_SPLASH = 0x50554C31u;
+	bool mImages[3] = {false, false, false};
+	// mesures a noter dans MESURES.md
+	float32 mSomme = 0.f, mPire = 0.f;
+	int32 mNbImages = 0;
+	float32 mDepuisOctets = 0.f;
+	uint64 mOctetsAvant = 0;
+	float32 mOctetsParSeconde = 0.f;
+
+	pluie::Partie &P() { return mLock ? mLock->Jeu() : *mSolo; }
+
+	bool Charger(uint32 id, const char *chemin, int index) {
+		NkImage img;
+		if (img.Load(chemin, 4) && img.Pixels() != nullptr)
+			mImages[index] = TeleverserImage(id, img.Pixels(), img.Width(), img.Height());
+		return mImages[index];
+	}
 
 	bool OnGuiInit() override {
-		// Planche de 4 images de 32x32. Lancer le jeu depuis la racine du depot.
-		NkImage img;
-		if (img.Load("ressources/eclaboussure.png", 4) && img.Pixels() != nullptr)
-			mSplashPret = TeleverserImage(TEX_SPLASH, img.Pixels(), img.Width(), img.Height());
+		// Planches de 4 images de 32x32. Lancer le jeu depuis la racine du depot.
+		Charger(TEX_SPLASH, "ressources/eclaboussure.png", 0);
+		Charger(TEX_RUISS, "ressources/ruissellement.png", 1);
+		Charger(TEX_FLAQUE, "ressources/flaque.png", 2);
+		mSons.Init("ressources/sons");
 		return true;
 	}
 
-	// Mesure du temps entre deux images (a noter dans MESURES.md).
-	float32 mSomme = 0.f, mPire = 0.f;
-	int32 mImages = 0;
+	void Quitter() {
+		delete mLock; mLock = nullptr;
+		delete mLien; mLien = nullptr;
+		delete mSolo; mSolo = nullptr;
+		mMode = Mode::MENU;
+		mReste = 0.f;
+	}
+
+	void DemarrerSolo() {
+		mSolo = new pluie::Partie();
+		mMode = Mode::JEU;
+	}
+
+	void Heberger() {
+		mLien = new pluie::LienReseau();
+		if (!mLien->Heberger(PORT)) { mErreur = "Impossible d'écouter sur le port 47800"; delete mLien; mLien = nullptr; return; }
+		mErreur = "";
+		mMode = Mode::ATTENTE;
+	}
+
+	void Rejoindre() {
+		mLien = new pluie::LienReseau();
+		if (!mLien->Rejoindre(mAdresse, PORT)) { mErreur = "Connexion impossible"; delete mLien; mLien = nullptr; mMode = Mode::MENU; return; }
+		mErreur = "";
+		mMode = Mode::ATTENTE;
+	}
+
+	// Les evenements de la logique deviennent des sons.
+	void LireEvenements() {
+		pluie::Partie &p = P();
+		for (size_t i = 0; i < p.evenements.Size(); ++i) mSons.Jouer(p.evenements[i].type);
+		p.evenements.Clear();
+		mSons.Intensite(p.Intensite());
+	}
 
 	void OnTick(float32 dt) override {
-		if (mImages < 100000) { mSomme += dt; ++mImages; if (dt > mPire) mPire = dt; }
 		mTemps += dt;
-		if (mPause) return;
+		if (mNbImages < 100000) { mSomme += dt; ++mNbImages; if (dt > mPire) mPire = dt; }
+		if (mMode == Mode::ATTENTE && mLien && mLien->Connecte()) {
+			mLock = new pluie::Lockstep(mLien->EstHote() ? 0 : 1, 2026);
+			mMode = Mode::JEU;
+		}
+		if (mMode != Mode::JEU || mPause) return;
 		mReste += dt;
-		while (mReste >= 0.5f) {
-			mP->Pas();
+		if (mReste < 0.5f) return;
+		if (mLock) {
+			if (mLock->Avancer(*mLien)) mReste -= 0.5f;
+			else if (mReste > 1.f) mReste = 1.f; // on attend l'autre machine sans s'emballer ensuite
+			mDepuisOctets += dt;
+			if (mDepuisOctets >= 1.f) {
+				const uint64 o = mLien->OctetsEnvoyes();
+				mOctetsParSeconde = static_cast<float32>(o - mOctetsAvant) / mDepuisOctets;
+				mOctetsAvant = o;
+				mDepuisOctets = 0.f;
+			}
+		} else {
+			P().Pas();
 			mReste -= 0.5f;
 		}
+		LireEvenements();
 	}
 
 	bool OnPointer(const NkPointer &p) override {
-		if (p.phase != NkPointerPhase::NK_POINTER_DOWN || p.x < X0 || p.y < Y0) return false;
-		mP->Agir(mOutil, static_cast<int32>((p.x - X0) / T), static_cast<int32>((p.y - Y0) / T));
+		if (mMode != Mode::JEU || p.phase != NkPointerPhase::NK_POINTER_DOWN || p.x < X0 || p.y < Y0) return false;
+		const int32 cx = static_cast<int32>((p.x - X0) / T), cy = static_cast<int32>((p.y - Y0) / T);
+		if (mLock) mLock->Proposer(mOutil, cx, cy);
+		else P().Agir(mOutil, cx, cy);
 		return true;
 	}
 
+	static int Chiffre(NkKey k) {
+		const NkKey t[10] = {NkKey::NK_NUM0, NkKey::NK_NUM1, NkKey::NK_NUM2, NkKey::NK_NUM3, NkKey::NK_NUM4,
+							 NkKey::NK_NUM5, NkKey::NK_NUM6, NkKey::NK_NUM7, NkKey::NK_NUM8, NkKey::NK_NUM9};
+		for (int i = 0; i < 10; ++i) if (k == t[i]) return i;
+		return -1;
+	}
+
 	bool OnKeyPress(const NkKeyPressEvent &e) override {
-		if (e.GetKey() == NkKey::NK_NUM1) mOutil = Outil::RIGOLE;
-		else if (e.GetKey() == NkKey::NK_NUM2) mOutil = Outil::SAC;
-		else if (e.GetKey() == NkKey::NK_NUM3) mOutil = Outil::DEBOUCHER;
-		else if (e.GetKey() == NkKey::NK_P) mPause = !mPause;
-		else if (e.GetKey() == NkKey::NK_R) { delete mP; mP = new pluie::Partie(); }
+		const NkKey k = e.GetKey();
+		if (mMode == Mode::MENU) {
+			if (k == NkKey::NK_S) DemarrerSolo();
+			else if (k == NkKey::NK_H) Heberger();
+			else if (k == NkKey::NK_J) { mMode = Mode::SAISIE; mErreur = ""; }
+			else return false;
+			return true;
+		}
+		if (mMode == Mode::SAISIE) {
+			const int c = Chiffre(k);
+			if (c >= 0 && mLongAdresse < 15) { mAdresse[mLongAdresse++] = static_cast<char>('0' + c); mAdresse[mLongAdresse] = 0; }
+			else if (k == NkKey::NK_PERIOD && mLongAdresse < 15) { mAdresse[mLongAdresse++] = '.'; mAdresse[mLongAdresse] = 0; }
+			else if (k == NkKey::NK_BACK && mLongAdresse > 0) mAdresse[--mLongAdresse] = 0;
+			else if (k == NkKey::NK_ENTER && mLongAdresse > 0) Rejoindre();
+			else if (k == NkKey::NK_ESCAPE) mMode = Mode::MENU;
+			else return false;
+			return true;
+		}
+		if (k == NkKey::NK_ESCAPE) { Quitter(); return true; }
+		if (mMode != Mode::JEU) return false;
+		if (k == NkKey::NK_NUM1) mOutil = Outil::RIGOLE;
+		else if (k == NkKey::NK_NUM2) mOutil = Outil::SAC;
+		else if (k == NkKey::NK_NUM3) mOutil = Outil::DEBOUCHER;
+		else if (k == NkKey::NK_M) mSons.Muet(!mSons.EstMuet());
+		else if (k == NkKey::NK_UP) mSons.Volume(mSons.VolumeActuel() + 0.1f);
+		else if (k == NkKey::NK_DOWN) mSons.Volume(mSons.VolumeActuel() - 0.1f);
+		else if (k == NkKey::NK_P && !mLock) mPause = !mPause;
+		else if (k == NkKey::NK_R && !mLock) { delete mSolo; mSolo = new pluie::Partie(); }
 		else return false;
 		return true;
 	}
 
+	void Ligne(nkgui::NkGuiDrawList &dl, float32 y, const char *s, nkgui::NkColor c = {255, 255, 255, 255}) {
+		Text(dl, FontSmall(), X0, y, s, c);
+	}
+
+	void DessinerMenu(nkgui::NkGuiDrawList &dl) {
+		Text(dl, FontBody(), X0, 40.f, "La saison des pluies au quartier", {255, 255, 255, 255});
+		if (mMode == Mode::MENU) {
+			Ligne(dl, 90.f, "S : jouer seul");
+			Ligne(dl, 115.f, "H : héberger une partie à deux (réseau local)");
+			Ligne(dl, 140.f, "J : rejoindre une partie par son adresse");
+		} else if (mMode == Mode::SAISIE) {
+			char l[80];
+			NkSnprintf(l, sizeof(l), "Adresse de l'hôte : %s_", mAdresse);
+			Ligne(dl, 90.f, l);
+			Ligne(dl, 115.f, "Chiffres et point, Entrée pour valider, Échap pour revenir");
+		} else {
+			Ligne(dl, 90.f, mLien && mLien->EstHote() ? "En attente de l'autre joueur (port 47800)..." : "Connexion en cours...");
+			Ligne(dl, 115.f, "Échap pour annuler");
+		}
+		if (mErreur[0]) Ligne(dl, 170.f, mErreur, {255, 120, 120, 255});
+		Ligne(dl, 220.f, mSons.Actif() ? "Son : actif" : "Son : aucun périphérique audio détecté", {180, 180, 180, 255});
+	}
+
 	void OnDraw(nkgui::NkGuiDrawList &dl) override {
+		if (mMode != Mode::JEU) { DessinerMenu(dl); return; }
+		pluie::Partie &p = P();
 		for (int32 i = 0; i < pluie::CASES; ++i) {
-			const pluie::Case &k = mP->c[i];
+			const pluie::Case &k = p.c[i];
 			const int32 cx = i % pluie::LARGEUR, cy = i / pluie::LARGEUR;
-			pluie::ObjetTerrain *o = mP->ObjetEn(cx, cy);
+			const float32 x = X0 + cx * T, y = Y0 + cy * T;
+			pluie::ObjetTerrain *o = p.ObjetEn(cx, cy);
 			const char *nom = o ? o->Nom() : "";
-			const float32 x = X0 + (i % pluie::LARGEUR) * T, y = Y0 + (i / pluie::LARGEUR) * T;
 			const uint8 h = static_cast<uint8>(70 + k.sol * 3);
 			dl.AddRectFilled({x, y, T - 1.f, T - 1.f}, {h, static_cast<uint8>(h * 3 / 4), 50, 255});
 			if (k.eau > 0) {
 				const int32 a = 60 + k.eau * 15;
 				dl.AddRectFilled({x, y, T - 1.f, T - 1.f}, {30, 110, 230, static_cast<uint8>(a > 230 ? 230 : a)});
 			}
-			if (mSplashPret && k.eau > 0 && (i + mP->pas) % 6 == 0) {
-				const int32 f = (static_cast<int32>(mTemps * 8.f) + i) % 4;
-				dl.AddImage(TEX_SPLASH, {x, y, T - 1.f, T - 1.f}, {f * 0.25f, 0.f}, {(f + 1) * 0.25f, 1.f},
-							{255, 255, 255, 255});
-			}
+			const int32 f = (static_cast<int32>(mTemps * 8.f) + i) % 4;
+			const nkgui::NkVec2 u0 = {f * 0.25f, 0.f}, u1 = {(f + 1) * 0.25f, 1.f};
+			const nkgui::NkColor blanc = {255, 255, 255, 255};
+			// Ruissellement : l'eau qui descend vers une case plus basse.
+			if (mImages[1] && k.eau > 0 && cy + 1 < pluie::HAUTEUR &&
+				p.c[i + pluie::LARGEUR].sol + p.c[i + pluie::LARGEUR].eau < k.sol + k.eau)
+				dl.AddImage(TEX_RUISS, {x, y, T - 1.f, T - 1.f}, u0, u1, blanc);
+			// Flaque : les ondes sur l'eau qui s'accumule.
+			if (mImages[2] && k.eau >= 4) dl.AddImage(TEX_FLAQUE, {x, y, T - 1.f, T - 1.f}, u0, u1, blanc);
+			// Eclaboussure : les gouttes de l'averse.
+			if (mImages[0] && k.eau > 0 && (i + p.pas) % 6 == 0) dl.AddImage(TEX_SPLASH, {x, y, T - 1.f, T - 1.f}, u0, u1, blanc);
 			if (nom[0] == 'R') dl.AddRectFilled({x + 4.f, y + 12.f, 23.f, 6.f}, {90, 50, 20, 255});
 			if (nom[0] == 'S') dl.AddRectFilled({x + 5.f, y + 5.f, 21.f, 21.f}, {200, 180, 120, 255});
 			if (k.maison)
@@ -88,30 +226,34 @@ class JeuPluie : public renderer::NkCanvasGuiApp {
 																			  : nkgui::NkColor{20, 20, 20, 255});
 		}
 		const char *outil = mOutil == Outil::RIGOLE ? "Rigole" : mOutil == Outil::SAC ? "Sac de sable" : "Déboucher";
-		char ligne[160];
-		NkSnprintf(ligne, sizeof(ligne), "Outil : %s   Sacs : %d   Maisons sauvées : %d/%d   Pluie : %d/%d", outil,
-				   mP->sacs, mP->maisons - mP->perdues, mP->maisons, mP->pas, pluie::DUREE);
-		Text(dl, FontSmall(), X0, 12.f, ligne, {255, 255, 255, 255});
-		char mesure[100];
-		NkSnprintf(mesure, sizeof(mesure), "Image moyenne %.1f ms, pire %.1f ms",
-				   mImages ? mSomme / mImages * 1000.f : 0.f, mPire * 1000.f);
-		Text(dl, FontSmall(), X0, Y0 + pluie::HAUTEUR * T + 4.f, mesure, {200, 200, 200, 255});
-		const char *msg = mPause ? "PAUSE (P pour reprendre)" : "1 rigole, 2 sac, 3 déboucher, clic pour agir, P pause, R recommencer";
-		if (mP->Resultat() == pluie::Etat::VICTOIRE) msg = "VICTOIRE : le quartier est sauvé ! (R)";
-		if (mP->Resultat() == pluie::Etat::DEFAITE) msg = "DÉFAITE : le quartier est inondé. (R)";
-		Text(dl, FontSmall(), X0, 40.f, msg, {255, 230, 120, 255});
+		char l[200];
+		NkSnprintf(l, sizeof(l), "Score : %d   Outil : %s   Sacs : %d   Maisons sauvées : %d/%d   Pluie : %d/%d",
+				   p.Score(), outil, p.sacs, p.maisons - p.perdues, p.maisons, p.pas, pluie::DUREE);
+		Ligne(dl, 12.f, l);
+		const char *msg = mPause ? "PAUSE (P pour reprendre)"
+						  : "1 rigole, 2 sac, 3 déboucher, clic pour agir, M son, haut/bas volume, Échap menu";
+		if (p.Resultat() == pluie::Etat::VICTOIRE) msg = "VICTOIRE : le quartier est sauvé ! (Échap)";
+		if (p.Resultat() == pluie::Etat::DEFAITE) msg = "DÉFAITE : le quartier est inondé. (Échap)";
+		Ligne(dl, 40.f, msg, {255, 230, 120, 255});
+		char r[200];
+		if (mLock) {
+			NkSnprintf(r, sizeof(r), "%s   RTT %.0f ms   %.0f octets/s   %s", mLien->EstHote() ? "Hôte" : "Invité",
+					   mLien->RttMs(), mOctetsParSeconde, mLock->Diverge() ? "DIVERGENCE !" : "parties identiques");
+			Ligne(dl, 66.f, r, mLock->Diverge() ? nkgui::NkColor{255, 80, 80, 255} : nkgui::NkColor{150, 230, 150, 255});
+		}
+		NkSnprintf(r, sizeof(r), "Image moyenne %.1f ms, pire %.1f ms   Volume %d%%%s", mNbImages ? mSomme / mNbImages * 1000.f : 0.f,
+				   mPire * 1000.f, static_cast<int>(mSons.VolumeActuel() * 100.f + 0.5f), mSons.EstMuet() ? " (muet)" : "");
+		Ligne(dl, Y0 + pluie::HAUTEUR * T + 4.f, r, {200, 200, 200, 255});
 	}
 
-	public:
-		~JeuPluie() { delete mP; }
-		JeuPluie() {
-			Config().title = "La saison des pluies au quartier";
-			Config().width = 680;
-			Config().height = 580;
-		}
-		float32 TaillePoliceCorps(const renderer::NkLayoutInfo &) const noexcept override {
-			return 15.f;
-		}
+public:
+	~JeuPluie() { Quitter(); }
+	JeuPluie() {
+		Config().title = "La saison des pluies au quartier";
+		Config().width = 680;
+		Config().height = 620;
+	}
+	float32 TaillePoliceCorps(const renderer::NkLayoutInfo &) const noexcept override { return 15.f; }
 };
 
 int nkmain(const NkEntryState &state) {
