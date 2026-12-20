@@ -29,14 +29,17 @@ static void TestVictoireDefaite() {
 	Partie p(1);
 	while (p.Resultat() == Etat::EN_COURS) p.Pas();
 	VERIFIER(p.Resultat() != Etat::EN_COURS, "la partie ne se termine pas");
+	VERIFIER(p.Score() >= 0, "score negatif");
 	NkPrintfSortie("  sans action : %s\n", p.Resultat() == Etat::VICTOIRE ? "victoire" : "defaite");
 }
 
-int TestsObjets(); // tests/test_objets.cpp 
+int TestsObjets();  // tests/test_objets.cpp
+int TestsReseau();  // tests/test_reseau.cpp
 
 int main() {
 	TestVolumeEtCopies();
 	echecs += TestsObjets();
+	echecs += TestsReseau();
 	TestVictoireDefaite();
 	if (echecs) { NkPrintfSortie("%d ECHEC(S)\n", echecs); return 1; }
 	NkPrintfSortie("OK : tous les tests passent\n");
