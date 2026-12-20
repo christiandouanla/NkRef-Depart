@@ -18,6 +18,7 @@ namespace pluie {
 		virtual const char *Nom() const = 0;
 		virtual void Poser(Partie &p) = 0;               // effet immediat sur le sol
 		virtual void Pas(Partie &p) = 0;                 // effet a chaque pas
+		virtual int32 Signature() const { return 0; }          // sert a l'empreinte de la partie
 		virtual bool Termine() const { return false; }   // true : a detruire
 		virtual void Retirer(Partie &) {}                // effet quand on le detruit
 
@@ -40,6 +41,7 @@ namespace pluie {
 		const char *Nom() const override { return "Sac"; }
 		void Poser(Partie &p) override;
 		void Pas(Partie &) override { ++mAge; }
+		int32 Signature() const override { return mAge; }
 		bool Termine() const override { return mAge >= 50; }
 		void Retirer(Partie &p) override;
 	private:
@@ -52,6 +54,7 @@ namespace pluie {
 		const char *Nom() const override { return "Caniveau"; }
 		void Poser(Partie &) override {}
 		void Pas(Partie &p) override;
+		int32 Signature() const override { return mBouche ? 1 : 0; }
 		bool Bouche() const { return mBouche; }
 		void Boucher() { mBouche = true; }
 		void Deboucher() { mBouche = false; }
