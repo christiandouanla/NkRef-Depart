@@ -28,10 +28,34 @@
 
 **Problème.** Répartir le travail pour que chacun ait une part qu'il peut expliquer en soutenance.
 
-**Option A : DOUANLA fait la logique, METOMO fait l'écran.** Simple, mais METOMO n'a pas de code de règles à défendre.
+**Option A : A fait la logique, B fait l'écran.** Simple, mais B n'a pas de code de règles à défendre.
 
-**Option B : DOUANLA fait l'eau et ses tests, METOMO fait les objets, leurs tests, l'écran et la fiche.**
+**Option B : A fait l'eau et ses tests, B fait les objets, leurs tests, l'écran et la fiche.**
 
 **Choix.** Option B.
 
 **Raison.** Chacun écrit, teste et défend une partie de `regles/` et de `tests/`.
+
+## Semaine 3 : que s'envoient les deux machines ?
+
+**Problème.** Les deux joueurs doivent voir la même partie, avec une eau calculée chez chacun.
+
+**Option A : envoyer l'état de l'eau (toutes les cases) à chaque pas.** Simple à comprendre, mais 280 cases à envoyer à chaque pas, et un message perdu laisse les écrans différents.
+
+**Option B : envoyer seulement les actions des joueurs.** Peu de données ; les deux copies calculent la même chose parce que la logique est en entiers, à pas fixe, avec la même graine.
+
+**Choix.** Option B, avec un délai de 2 pas entre l'action et son effet, et une empreinte de l'état comparée tous les 10 pas pour détecter une divergence.
+
+**Raison.** C'est la seule qui reste légère et qui prouve que la logique est déterministe. Le prix à payer : environ une seconde de délai entre un clic et son effet.
+
+## Semaine 3 : un message perdu
+
+**Problème.** Si un message d'actions se perd, une machine attend l'autre ou, pire, joue sans l'action.
+
+**Option A : avancer quand même et corriger plus tard.** Risque de divergence.
+
+**Option B : attendre le message de l'autre avant de jouer un pas, et le redemander.**
+
+**Choix.** Option B : un pas n'est joué que lorsque les actions des deux joueurs sont arrivées ; en attente, on renvoie les derniers paquets.
+
+**Raison.** Testé avec 30 % de messages perdus : les deux copies finissent dans le même état.
