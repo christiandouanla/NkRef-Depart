@@ -1,6 +1,7 @@
 #pragma once
 #include "NKCore/NkTypes.h"
 #include "NKContainers/Sequential/NkVector.h"
+#include "regles/Evenements.h"
 
 // Logique seule. Tout est en entiers : meme resultat sur deux machines,
 // aucune eau creee ou perdue.
@@ -33,6 +34,8 @@ namespace pluie {
 		uint32 graine;
 		int32 pas = 0, tombee = 0, evacuee = 0, sacs = 25;
 		int32 maisons = 0, perdues = 0;
+		bool fini = false;
+		nkentseu::NkVector<Evenement> evenements;   // lus puis vides par l'ecran
 
 		explicit Partie(uint32 g = 2026);
 		~Partie();
@@ -45,6 +48,10 @@ namespace pluie {
 		Etat Resultat() const;
 		int32 EauAuSol() const;
 		ObjetTerrain *ObjetEn(int32 x, int32 y) const;
+		void Emettre(Ev t, int32 x = 0, int32 y = 0);
+		int32 Score() const;       // 100 par maison sauvee + 1 par 10 unites d'eau evacuees
+		int32 Intensite() const;   // gouttes par pas : 35 ou 70 (sert au bruit de la pluie)
+		uint32 Empreinte() const;  // resume de tout l'etat : deux copies identiques ont la meme
 
 	private:
 		void Ecouler();

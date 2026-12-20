@@ -42,17 +42,20 @@ namespace pluie {
 			Caniveau *cn = dynamic_cast<Caniveau *>(present);
 			if (!cn || !cn->Bouche()) return false;
 			cn->Deboucher();
+			Emettre(Ev::DEBOUCHE, x, y);
 			return true;
 		}
 		if (present || c[y * LARGEUR + x].maison) return false;
 		if (o == Outil::RIGOLE) {
 			if (c[y * LARGEUR + x].sol < 4) return false;
 			Ajouter(new Rigole(x, y));
+			Emettre(Ev::POSE_RIGOLE, x, y);
 			return true;
 		}
 		if (sacs == 0) return false;
 		--sacs;
 		Ajouter(new Sac(x, y));
+		Emettre(Ev::POSE_SAC, x, y);
 		return true;
 	}
 
@@ -81,7 +84,8 @@ namespace pluie {
 	void Partie::Pas() {
 		if (Resultat() != Etat::EN_COURS) return;
 		++pas;
-		const int32 gouttes = (pas > DUREE / 3 && pas < 2 * DUREE / 3) ? 70 : 35;
+		const int32 gouttes = Intensite();
+		if (pas == DUREE / 3 - 4) Emettre(Ev::TONNERRE); // le tonnerre annonce le gros de l'averse
 		for (int32 n = 0; n < gouttes; ++n) {
 			c[Hasard(CASES)].eau += 1;
 			++tombee;
@@ -89,13 +93,17 @@ namespace pluie {
 		// Les ordures bouchent un caniveau.
 		if (pas % 12 == 0) {
 			Caniveau *cn = dynamic_cast<Caniveau *>(ObjetEn(2 + 5 * static_cast<int32>(Hasard(4)), HAUTEUR - 1));
-			if (cn) cn->Boucher();
+			if (cn && !cn->Bouche()) {
+				cn->Boucher();
+				Emettre(Ev::CANIVEAU_BOUCHE, cn->X(), cn->Y());
+			}
 		}
 		for (int32 s = 0; s < 3; ++s) Ecouler();
 		// Les objets agissent, puis ceux qui sont finis sont detruits.
 		for (size_t i = 0; i < objets.Size(); ++i) objets[i]->Pas(*this);
 		for (size_t i = 0; i < objets.Size();) {
 			if (objets[i]->Termine()) {
+				Emettre(Ev::SAC_EMPORTE, objets[i]->X(), objets[i]->Y());
 				objets[i]->Retirer(*this);
 				delete objets[i];
 				objets.Erase(objets.Begin() + i);
@@ -107,7 +115,12 @@ namespace pluie {
 			if (c[i].maison && !c[i].inondee && c[i].eau >= SEUIL) {
 				c[i].inondee = true;
 				++perdues;
+				Emettre(Ev::MAISON_INONDEE, i % LARGEUR, i / LARGEUR);
 			}
+		if (!fini && Resultat() != Etat::EN_COURS) {
+			fini = true;
+			Emettre(Resultat() == Etat::VICTOIRE ? Ev::VICTOIRE : Ev::DEFAITE);
+		}
 	}
 
 	Etat Partie::Resultat() const {
@@ -119,5 +132,41 @@ namespace pluie {
 		int32 t = 0;
 		for (int32 i = 0; i < CASES; ++i) t += c[i].eau;
 		return t;
+	}
+
+	void Partie::Emettre(Ev t, int32 x, int32 y) {
+		Evenement e;
+		e.type = t;
+		e.x = x;
+		e.y = y;
+		evenements.PushBack(e);
+	}
+
+	int32 Partie::Score() const {
+		return (maisons - perdues) * 100 + evacuee / 10;
+	}
+
+	int32 Partie::Intensite() const {
+		return (pas > DUREE / 3 && pas < 2 * DUREE / 3) ? 70 : 35;
+	}
+
+	uint32 Partie::Empreinte() const {
+		uint32 h = 2166136261u; // FNV-1a
+		auto mele = [&h](int32 v) {
+			for (int k = 0; k < 4; ++k) {
+				h ^= static_cast<uint32>((v >> (8 * k)) & 0xFF);
+				h *= 16777619u;
+			}
+		};
+		mele(pas); mele(tombee); mele(evacuee); mele(sacs); mele(perdues);
+		mele(static_cast<int32>(graine));
+		for (int32 i = 0; i < CASES; ++i) {
+			mele(c[i].sol); mele(c[i].eau); mele(c[i].inondee ? 1 : 0);
+		}
+		for (size_t i = 0; i < objets.Size(); ++i) {
+			mele(objets[i]->X()); mele(objets[i]->Y());
+			mele(objets[i]->Nom()[0]); mele(objets[i]->Signature());
+		}
+		return h;
 	}
 }
