@@ -20,7 +20,8 @@ namespace pluie {
 		virtual void Pas(Partie &p) = 0;                 // effet a chaque pas
 		virtual int32 Signature() const { return 0; }          // sert a l'empreinte de la partie
 		virtual bool Termine() const { return false; }   // true : a detruire
-		virtual void Retirer(Partie &) {}                // effet quand on le detruit
+		virtual void Retirer(Partie &) {}
+		virtual void Restaurer(int32) {}                  // relit sa signature depuis une sauvegarde                // effet quand on le detruit
 
 	protected:
 		int32 mX, mY;
@@ -42,6 +43,7 @@ namespace pluie {
 		void Poser(Partie &p) override;
 		void Pas(Partie &) override { ++mAge; }
 		int32 Signature() const override { return mAge; }
+		void Restaurer(int32 s) override { mAge = s; }
 		bool Termine() const override { return mAge >= 50; }
 		void Retirer(Partie &p) override;
 	private:
@@ -55,6 +57,7 @@ namespace pluie {
 		void Poser(Partie &) override {}
 		void Pas(Partie &p) override;
 		int32 Signature() const override { return mBouche ? 1 : 0; }
+		void Restaurer(int32 s) override { mBouche = s != 0; }
 		bool Bouche() const { return mBouche; }
 		void Boucher() { mBouche = true; }
 		void Deboucher() { mBouche = false; }
