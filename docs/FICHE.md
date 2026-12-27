@@ -20,4 +20,8 @@
 
 **Ce que le sujet ajoute.** Eau conservée au centième près, calculée à pas fixe et identique sur les deux machines ; caniveaux bouchés par les ordures ; eau animée (ruissellement, flaques, éclaboussures) ; pluie qui s'entend.
 
-**Pas encore fait.** Calcul de l'eau dans un fil à part, sauvegarde, livraison en zip.
+**Sauvegarde.** La partie seule s'enregistre toute seule toutes les 5 secondes de jeu ; le menu propose « Continuer ». Les réglages (volume, son coupé) et le meilleur score sont aussi conservés. Une partie à deux n'est pas reprise.
+
+**Calcul de l'eau.** Dans un fil à part : l'image ne se fige pas.
+
+**Pas encore fait.** Livraison en zip sur une autre machine.
