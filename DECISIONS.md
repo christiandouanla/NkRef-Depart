@@ -60,6 +60,7 @@
 
 **Raison.** Testé avec 30 % de messages perdus : les deux copies finissent dans le même état.
 
+
 ## Semaine 4 : où calculer l'eau ?
 
 **Problème.** Le calcul de l'eau ne doit jamais figer l'image, ni sur une machine lente, ni quand le réseau attend l'autre joueur.
@@ -83,3 +84,5 @@
 **Choix.** Option B (`regles/Sauvegarde.*`, décrit dans `FORMAT.md`).
 
 **Raison.** Un fichier tronqué, abîmé ou d'une autre version est reconnu au lieu d'être mal lu, et l'ancienne sauvegarde reste intacte tant que la nouvelle n'est pas complète. Testé sur cinq cas de coupure. Une partie à deux n'est pas reprise : l'autre machine devrait reprendre au même pas.
+=======
+

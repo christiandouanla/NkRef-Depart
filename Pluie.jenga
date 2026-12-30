@@ -35,10 +35,18 @@ with workspace("Pluie"):
 
     with project("Jeu"):
         windowedapp()
+
         files(["ecran/**.cpp", "regles/**.cpp", "reseau/**.cpp", "calcul/**.cpp", "son/**.cpp"])
+
+        files(["ecran/**.cpp", "regles/**.cpp", "reseau/**.cpp", "son/**.cpp"])
+
         reglages()
 
     with project("Tests"):
         consoleapp()
+
         files(["tests/**.cpp", "regles/**.cpp", "reseau/**.cpp", "calcul/**.cpp"])
+
+        files(["tests/**.cpp", "regles/**.cpp", "reseau/**.cpp"])
+
         reglages()
