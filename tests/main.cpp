@@ -36,10 +36,19 @@ static void TestVictoireDefaite() {
 int TestsObjets();  // tests/test_objets.cpp
 int TestsReseau();  // tests/test_reseau.cpp
 
+int TestsFil();     // tests/test_fil.cpp
+int TestsSauvegarde(); // tests/test_sauvegarde.cpp
+
+
 int main() {
 	TestVolumeEtCopies();
 	echecs += TestsObjets();
 	echecs += TestsReseau();
+
+	echecs += TestsFil();
+	echecs += TestsSauvegarde();
+
+
 	TestVictoireDefaite();
 	if (echecs) { NkPrintfSortie("%d ECHEC(S)\n", echecs); return 1; }
 	NkPrintfSortie("OK : tous les tests passent\n");

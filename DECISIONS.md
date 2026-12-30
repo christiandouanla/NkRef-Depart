@@ -59,3 +59,30 @@
 **Choix.** Option B : un pas n'est joué que lorsque les actions des deux joueurs sont arrivées ; en attente, on renvoie les derniers paquets.
 
 **Raison.** Testé avec 30 % de messages perdus : les deux copies finissent dans le même état.
+
+
+## Semaine 4 : où calculer l'eau ?
+
+**Problème.** Le calcul de l'eau ne doit jamais figer l'image, ni sur une machine lente, ni quand le réseau attend l'autre joueur.
+
+**Option A : calculer dans le fil du dessin, par petits morceaux.** Pas de verrou, mais l'image dépend de la durée d'un pas, et il faut découper un calcul qui n'est pas fait pour l'être.
+
+**Option B : un fil de calcul qui possède la vraie partie et publie une photographie copiable (`Vue`).** L'écran ne lit que la photographie, sous un verrou tenu le temps d'une copie.
+
+**Choix.** Option B (`calcul/FilDeCalcul.*`).
+
+**Raison.** Mesuré par un test : pendant que le calcul prend 150 ms par pas, la lecture de l'écran ne dépasse pas 0,01 ms. Le même fil sert pour la partie seule et pour la partie à deux.
+
+## Semaine 4 : quel format de sauvegarde ?
+
+**Problème.** Une partie doit se reprendre, avec un numéro de version, et survivre à une fermeture brutale.
+
+**Option A : fichier texte lisible.** Facile à déboguer, mais plus lent à relire et plus facile à abîmer sans que le jeu s'en aperçoive.
+
+**Option B : fichier binaire avec numéro de version et somme de contrôle, écrit par un fichier temporaire puis renommé.**
+
+**Choix.** Option B (`regles/Sauvegarde.*`, décrit dans `FORMAT.md`).
+
+**Raison.** Un fichier tronqué, abîmé ou d'une autre version est reconnu au lieu d'être mal lu, et l'ancienne sauvegarde reste intacte tant que la nouvelle n'est pas complète. Testé sur cinq cas de coupure. Une partie à deux n'est pas reprise : l'autre machine devrait reprendre au même pas.
+=======
+
